@@ -1,0 +1,22 @@
+services:
+  # MySQL Database only for testing
+  mysql:
+    image: mysql:8.0
+    container_name: tournament_mysql_test
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: Siva@2005
+      MYSQL_DATABASE: tournament_db
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_test_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pSiva@2005"]
+      timeout: 20s
+      retries: 10
+      interval: 30s
+
+volumes:
+  mysql_test_data:
+    driver: local

@@ -1,0 +1,122 @@
+version: '3.8'
+
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: tournament_mysql_ci
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-Siva@2005}
+      MYSQL_DATABASE: ${DB_NAME:-tournament_db}
+      MYSQL_USER: ${DB_USERNAME:-tournament_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-tournament_pass}
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/setup.sql:/docker-entrypoint-initdb.d/01-setup.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    networks:
+      - tournament_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD:-Siva@2005}"]
+      timeout: 20s
+      retries: 10
+      interval: 30s
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: tournament_redis_ci
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - tournament_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      timeout: 10s
+      retries: 5
+      interval: 30s
+
+  # Spring Boot Backend
+  backend:
+    image: ghcr.io/bobbilisiva/gaming-tournament-portal-backend:latest
+    container_name: tournament_backend_ci
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${DB_NAME:-tournament_db}?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${DB_ROOT_PASSWORD:-Siva@2005}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_SHOW_SQL: "false"
+      APP_JWT_SECRET: ${JWT_SECRET:-yourSuperSecureJWTSecretKeyThatIsAtLeast32BytesLongForHMAC256}
+      APP_JWT_EXPIRATION: 86400000
+      SERVER_PORT: 9090
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - tournament_network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9090/api/auth/check-username/test || exit 1"]
+      timeout: 30s
+      retries: 5
+      interval: 30s
+
+  # React Frontend
+  frontend:
+    image: ghcr.io/bobbilisiva/gaming-tournament-portal-frontend:latest
+    container_name: tournament_frontend_ci
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    networks:
+      - tournament_network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3000 || exit 1"]
+      timeout: 30s
+      retries: 5
+      interval: 30s
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: tournament_nginx_ci
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    networks:
+      - tournament_network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost || exit 1"]
+      timeout: 30s
+      retries: 5
+      interval: 30s
+
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  tournament_network:
+    driver: bridge

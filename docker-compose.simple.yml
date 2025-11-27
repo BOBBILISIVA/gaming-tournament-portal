@@ -1,0 +1,87 @@
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: tournament_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: Siva@2005
+      MYSQL_DATABASE: tournament_db
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/setup.sql:/docker-entrypoint-initdb.d/01-setup.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    networks:
+      - tournament_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pSiva@2005"]
+      timeout: 20s
+      retries: 10
+      interval: 30s
+
+  # Spring Boot Backend
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    container_name: tournament_backend
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/tournament_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: Siva@2005
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_SHOW_SQL: "false"
+      APP_JWT_SECRET: yourSuperSecureJWTSecretKeyThatIsAtLeast32BytesLongForHMAC256
+      APP_JWT_EXPIRATION: 86400000
+      SERVER_PORT: 9090
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - tournament_network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9090/api/auth/check-username/test || exit 1"]
+      start_period: 60s
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # React Frontend
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.frontend
+    container_name: tournament_frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      VITE_API_BASE_URL: http://localhost:9090/api
+      VITE_APP_TITLE: Gaming Tournament Portal
+    depends_on:
+      - backend
+    networks:
+      - tournament_network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3000 || exit 1"]
+      start_period: 30s
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  mysql_data:
+    driver: local
+
+networks:
+  tournament_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

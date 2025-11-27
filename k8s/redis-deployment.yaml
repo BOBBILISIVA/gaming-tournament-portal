@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tournament-redis
+  namespace: tournament
+  labels:
+    app: tournament-redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tournament-redis
+  template:
+    metadata:
+      labels:
+        app: tournament-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tournament-secrets
+                  key: REDIS_PASSWORD
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tournament-redis
+  namespace: tournament
+  labels:
+    app: tournament-redis
+spec:
+  ports:
+    - port: 6379
+      targetPort: 6379
+  selector:
+    app: tournament-redis
+  type: ClusterIP
